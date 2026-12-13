@@ -1,0 +1,32 @@
+name: Publish Mino installers
+on:
+  push:
+    branches: ["incoming/v*"]
+permissions:
+  contents: write
+concurrency: mino-publication
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME#incoming/}"
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          files=(Mino-macOS-universal.dmg Mino-Windows-x64.{exe,msi} Mino-Linux-x86_64.{AppImage,deb,rpm})
+          for file in "${files[@]}"; do
+            cat "parts/$file."* > "$file"
+            test -s "$file"
+          done
+          sha256sum --check --strict SHA256SUMS.txt
+          test "$(wc -l < SHA256SUMS.txt)" -eq 6
+          gh release create "$tag" --target main --draft --title "Mino $tag" --notes "Universal macOS, Windows x64 and Linux x86_64. These builds are unsigned. Verify the installers using SHA256SUMS.txt." "${files[@]}" SHA256SUMS.txt
+          gh release edit "$tag" --draft=false --latest
+          gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/$GITHUB_REF_NAME"
